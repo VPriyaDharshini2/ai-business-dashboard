@@ -1,0 +1,20 @@
+@"
+# Node
+node_modules/
+frontend/node_modules/
+
+# Next.js
+.next/
+frontend/.next/
+
+# Python
+venv/
+backend/venv/
+__pycache__/
+
+# Env files
+.env
+
+# OS
+.DS_Store
+"@ | Set-Content .gitignore

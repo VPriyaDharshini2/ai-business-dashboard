@@ -1,0 +1,53 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+@layer base {
+    :root {
+        --background: 222 47% 4%;
+        --foreground: 0 0% 98%;
+        --card: 222 47% 6%;
+        --card-foreground: 0 0% 98%;
+        --primary: 142 71% 45%;
+        --primary-foreground: 0 0% 100%;
+        --secondary: 222 30% 12%;
+        --secondary-foreground: 0 0% 98%;
+        --muted: 222 20% 16%;
+        --muted-foreground: 222 10% 64%;
+        --accent: 142 71% 45%;
+        --accent-foreground: 0 0% 98%;
+        --destructive: 0 62.8% 30.6%;
+        --destructive-foreground: 0 0% 98%;
+        --border: 222 20% 15%;
+        --input: 222 20% 15%;
+        --ring: 142 71% 45%;
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    body {
+        @apply bg-background text-foreground antialiased;
+        font-family: 'Inter', system-ui, sans-serif;
+    }
+}
+
+.glass-card {
+    background: linear-gradient(135deg, hsla(222, 47%, 8%, 0.8) 0%, hsla(222, 47%, 5%, 0.9) 100%);
+    backdrop-filter: blur(20px);
+    border: 1px solid hsla(222, 20%, 18%, 0.5);
+}
+
+.gradient-text {
+    background: linear-gradient(135deg, hsl(142, 71%, 55%), hsl(190, 90%, 55%));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
