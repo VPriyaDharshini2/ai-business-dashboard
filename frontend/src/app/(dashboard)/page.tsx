@@ -544,12 +544,12 @@ export default function DashboardPage() {
                             />
                           );
                       })}
-                      {/* FORECAST LINE (ARIMA) */}
+                      {/* FORECAST LINE (DEEP LEARNING / LSTM) */}
                       <Area
                         yAxisId="left"
                         type="monotone"
                         dataKey="forecastValue"
-                        name="Forecast (ML)"
+                        name="Deep Learning Forecast"
                         stroke="#3b82f6"
                         fill="transparent"
                         strokeWidth={3}

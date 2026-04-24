@@ -14,7 +14,10 @@ import uuid
 import datetime
 
 GLOBAL_ALERTS = []
+GLOBAL_MODEL = None
 import pandas as pd
+import torch
+from models import BusinessLSTM
 
 
 # ---------------- MODELS ---------------- #
@@ -57,7 +60,11 @@ def generate_insight(values, anomaly_indices, metric_name):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global GLOBAL_MODEL
     print("📊 AI Business Dashboard backend is ready")
+    print("🧠 Initializing PyTorch LSTM Model...")
+    GLOBAL_MODEL = BusinessLSTM(input_size=1, hidden_size=64, num_layers=2)
+    GLOBAL_MODEL.eval() # Set to evaluation mode
     yield
     print("👋 Shutting down")
 
@@ -105,18 +112,28 @@ async def upload_csv(file: UploadFile = File(...)):
         anomaly_indices = [i for i, p in enumerate(preds) if p == -1]
         total_anomalies = len(anomaly_indices)
         
-        # ARIMA Forecasting
+        # Deep Learning LSTM Forecasting
         try:
-            arima_model = ARIMA(values, order=(1, 1, 0))
-            model_fit = arima_model.fit()
-            forecast_values = model_fit.forecast(steps=5)
-            forecast = [float(x) for x in forecast_values]
-        except Exception:
-            # Fallback
-            X = np.arange(len(values)).reshape(-1, 1)
-            coeffs = np.polyfit(X.flatten(), values, 1)
-            trend = np.poly1d(coeffs)
-            forecast = [float(trend(len(values) + i)) for i in range(5)]
+            if GLOBAL_MODEL is not None:
+                current_seq = list(values[-10:])
+                if len(current_seq) < 10:
+                    current_seq = [current_seq[0]] * (10 - len(current_seq)) + current_seq
+                
+                model_forecast = []
+                with torch.no_grad():
+                    for _ in range(5):
+                        # Shape must math [batch_size, seq_length, feature_size] -> [1, 10, 1]
+                        seq_tensor = torch.tensor(current_seq, dtype=torch.float32).view(1, 10, 1)
+                        pred = GLOBAL_MODEL(seq_tensor).item()
+                        model_forecast.append(float(pred))
+                        current_seq.append(pred)
+                        current_seq = current_seq[1:]
+                forecast = model_forecast
+            else:
+                forecast = [float(np.mean(values))] * 5
+        except Exception as e:
+            print(f"Upload Forecasting error: {e}")
+            forecast = [float(np.mean(values))] * 5
             
         insight = "Metrics are stable. No significant anomalies detected in uploaded file."
         if total_anomalies > 0:
@@ -212,13 +229,25 @@ async def analyze_kpis(data: list[KPIData]):
 
         # We will use the forecast of the first kpi as the main forecast for simplicity
         if not forecast:
-            X = np.arange(len(values))
-            y = values
             try:
-                coeffs = np.polyfit(X, y, 1)
-                trend = np.poly1d(coeffs)
-                forecast = [float(trend(len(values) + i)) for i in range(5)]
-            except Exception:
+                if GLOBAL_MODEL is not None:
+                    current_seq = list(values[-10:])
+                    if len(current_seq) < 10:
+                        current_seq = [current_seq[0]] * (10 - len(current_seq)) + current_seq
+                    
+                    model_forecast = []
+                    with torch.no_grad():
+                        for _ in range(5):
+                            seq_tensor = torch.tensor(current_seq, dtype=torch.float32).view(1, 10, 1)
+                            pred = GLOBAL_MODEL(seq_tensor).item()
+                            model_forecast.append(float(pred))
+                            current_seq.append(pred)
+                            current_seq = current_seq[1:]
+                    forecast = model_forecast
+                else:
+                    forecast = [float(mean)] * 5
+            except Exception as e:
+                print(f"Analyze Forecasting error: {e}")
                 forecast = [float(mean)] * 5
 
     return DashboardResponse(
