@@ -5,5 +5,7 @@ joblib==1.4.2
 numpy==2.2.2
 pydantic==2.10.4
 python-dotenv==1.0.1
-torch
+torch --index-url https://download.pytorch.org/whl/cpu
 pandas
+matplotlib
+fpdf2

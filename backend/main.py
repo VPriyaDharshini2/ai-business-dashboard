@@ -5,6 +5,7 @@ import time
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, WebSocket
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import numpy as np
@@ -15,9 +16,11 @@ import datetime
 
 GLOBAL_ALERTS = []
 GLOBAL_MODEL = None
+GLOBAL_SCALER_BOUNDS = None
 import pandas as pd
 import torch
 from models import BusinessLSTM
+from pdf_utils import generate_forecast_pdf
 
 
 # ---------------- MODELS ---------------- #
@@ -60,10 +63,16 @@ def generate_insight(values, anomaly_indices, metric_name):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global GLOBAL_MODEL
+    global GLOBAL_MODEL, GLOBAL_SCALER_BOUNDS
     print("📊 AI Business Dashboard backend is ready")
     print("🧠 Initializing PyTorch LSTM Model...")
     GLOBAL_MODEL = BusinessLSTM(input_size=1, hidden_size=64, num_layers=2)
+    if os.path.exists("scaler_bounds.npy"):
+        try:
+            GLOBAL_SCALER_BOUNDS = np.load("scaler_bounds.npy")
+            print("✅ Scaler bounds loaded completely!")
+        except Exception as e:
+            print(f"⚠️ Failed to load scaler bounds: {e}")
     GLOBAL_MODEL.eval() # Set to evaluation mode
     yield
     print("👋 Shutting down")
@@ -119,13 +128,22 @@ async def upload_csv(file: UploadFile = File(...)):
                 if len(current_seq) < 10:
                     current_seq = [current_seq[0]] * (10 - len(current_seq)) + current_seq
                 
+                if GLOBAL_SCALER_BOUNDS is not None:
+                    min_v, max_v = GLOBAL_SCALER_BOUNDS[0], GLOBAL_SCALER_BOUNDS[1]
+                    current_seq = [(v - min_v) / (max_v - min_v) if (max_v - min_v) != 0 else 0 for v in current_seq]
+
                 model_forecast = []
                 with torch.no_grad():
                     for _ in range(5):
-                        # Shape must math [batch_size, seq_length, feature_size] -> [1, 10, 1]
                         seq_tensor = torch.tensor(current_seq, dtype=torch.float32).view(1, 10, 1)
                         pred = GLOBAL_MODEL(seq_tensor).item()
-                        model_forecast.append(float(pred))
+                        
+                        if GLOBAL_SCALER_BOUNDS is not None:
+                            real_val = (pred * (max_v - min_v)) + min_v
+                        else:
+                            real_val = pred
+                            
+                        model_forecast.append(float(real_val))
                         current_seq.append(pred)
                         current_seq = current_seq[1:]
                 forecast = model_forecast
@@ -235,12 +253,22 @@ async def analyze_kpis(data: list[KPIData]):
                     if len(current_seq) < 10:
                         current_seq = [current_seq[0]] * (10 - len(current_seq)) + current_seq
                     
+                    if GLOBAL_SCALER_BOUNDS is not None:
+                        min_v, max_v = GLOBAL_SCALER_BOUNDS[0], GLOBAL_SCALER_BOUNDS[1]
+                        current_seq = [(v - min_v) / (max_v - min_v) if (max_v - min_v) != 0 else 0 for v in current_seq]
+                        
                     model_forecast = []
                     with torch.no_grad():
                         for _ in range(5):
                             seq_tensor = torch.tensor(current_seq, dtype=torch.float32).view(1, 10, 1)
                             pred = GLOBAL_MODEL(seq_tensor).item()
-                            model_forecast.append(float(pred))
+                            
+                            if GLOBAL_SCALER_BOUNDS is not None:
+                                real_val = (pred * (max_v - min_v)) + min_v
+                            else:
+                                real_val = pred
+                                
+                            model_forecast.append(float(real_val))
                             current_seq.append(pred)
                             current_seq = current_seq[1:]
                     forecast = model_forecast
@@ -263,6 +291,43 @@ async def get_alerts():
     # Return 50 most recent alerts
     return {"success": True, "alerts": list(reversed(GLOBAL_ALERTS))[:50]}
 
+@app.get("/api/v1/export-report")
+async def export_report():
+    try:
+        # Dummy Superstore Baseline to prove the concept works identically when called nakedly
+        historical = [150.5, 155.0, 160.2, 158.4, 165.1, 168.0, 172.5, 171.1, 178.6, 185.0]
+        
+        forecast = [190.0, 195.0, 199.5, 204.0, 210.0]
+        if GLOBAL_MODEL is not None:
+             current_seq = list(historical[-10:])
+             
+             if GLOBAL_SCALER_BOUNDS is not None:
+                 min_v, max_v = GLOBAL_SCALER_BOUNDS[0], GLOBAL_SCALER_BOUNDS[1]
+                 current_seq = [(v - min_v) / (max_v - min_v) if (max_v - min_v) != 0 else 0 for v in current_seq]
+                 
+             model_forecast = []
+             with torch.no_grad():
+                 for _ in range(5):
+                     seq_tensor = torch.tensor(current_seq, dtype=torch.float32).view(1, 10, 1)
+                     pred = GLOBAL_MODEL(seq_tensor).item()
+                     
+                     if GLOBAL_SCALER_BOUNDS is not None:
+                         real_val = (pred * (max_v - min_v)) + min_v
+                     else:
+                         real_val = pred
+                         
+                     model_forecast.append(float(real_val))
+                     current_seq.append(pred)
+                     current_seq = current_seq[1:]
+             forecast = model_forecast
+             
+        insights_text = "Analysis Complete: The Superstore Neural model projects climbing tracking vectors. LSTM inference bounds map safely across the upper quantile projections."
+        
+        pdf_path = generate_forecast_pdf(historical, forecast, insights_text)
+        
+        return FileResponse(pdf_path, media_type='application/pdf', filename="NexusDL_Enterprise_Report.pdf")
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 # ---------------- RUN ---------------- #
 
